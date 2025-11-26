@@ -1,0 +1,27 @@
+version: "3.9"
+
+services:
+  grafana:
+    build: ./grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      - json_server
+    volumes:
+      - ./grafana/dashboards:/var/lib/grafana/dashboards
+      - ./grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards
+      - ./grafana/provisioning/datasources:/etc/grafana/provisioning/datasources
+
+  json_server:
+    build: ./json_server
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./reports:/data
+  tests:
+    build:
+      context: .
+      dockerfile: tests/Dockerfile
+    working_dir: /app
+    volumes:
+      - ./reports:/app/reports

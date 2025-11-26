@@ -1,0 +1,23 @@
+dut_list:
+  - DUT_A
+  - DUT_B
+  - DUT_C
+  - DUT_D
+  - DUT_E
+  - DUT_F
+  - DUT_G
+  - DUT_H
+
+skip_matrix:
+  DUT_A:
+    - test_a
+    - test_b
+  DUT_B:
+    - test_b
+  DUT_D:
+    - test_c
+    - test_d
+    - test_e
+  DUT_E:
+    - test_b
+

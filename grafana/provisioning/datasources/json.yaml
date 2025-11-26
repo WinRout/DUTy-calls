@@ -1,0 +1,7 @@
+apiVersion: 1
+datasources:
+  - name: JSONReports
+    type: yesoreyeram-infinity-datasource
+    access: proxy
+    isDefault: true
+    url: http://json_server:8000/latest
