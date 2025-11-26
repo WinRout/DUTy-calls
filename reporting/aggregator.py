@@ -1,4 +1,4 @@
-from typing import Dict, Any, List, Optional, Union
+from typing import Dict, Any, List, Optional, Union, Tuple
 from .calculators.duration_utils import average, median_duration, detect_outliers_iqr
 from .calculators.rates import pass_rate, flakiness_index, is_flaky
 from .models.dut_session import DUTSession
@@ -25,27 +25,31 @@ class Aggregator:
             List[Dict]: List of dictionaries, where each dictionary contains
                         metrics for one unique test (e.g., pass_rate, flakiness_index).
         """
-        results: Dict[str, Dict[str, Union[int, List[float]]]] = {}
+        results: Dict[str, Dict[str, Any]] = {}
         results_list: List[Dict[str, Any]] = []
 
         # Collect counts and duration arrays for each unique test name
         for session in sessions.values():
             for t in session.tests:
-                rec: Dict[str, Union[int, List[float]]] = results.setdefault(t.name, {
-                    "passed": 0,
-                    "failed": 0,
-                    "skipped": 0,
-                    "durations": []
-                })
+                rec: Dict[str, Any] = results.setdefault(
+                    t.name,
+                    {
+                        "passed": 0,
+                        "failed": 0,
+                        "skipped": 0,
+                        "samples": [],  # List[Tuple[dut, duration]]
+                    },
+                )
                 # Use status string directly as dictionary key
                 rec[t.status] = rec[t.status] + 1  # type: ignore[operator]
-                rec["durations"].append(t.duration) # type: ignore[union-attr]
+                rec["samples"].append((t.dut, t.duration))
 
         # Compute all final metrics (rates, averages, indices)
         for name, rec in results.items():
-            passed: int = rec["passed"]  # type: ignore[assignment]
-            failed: int = rec["failed"]  # type: ignore[assignment]
-            durs: List[float] = rec["durations"]  # type: ignore[assignment]
+            passed: int = rec["passed"]
+            failed: int = rec["failed"]
+            samples: List[Tuple[str, float]] = rec["samples"]
+            durs: List[float] = [duration for _, duration in samples]
 
             results_list.append({
                 "key": name,
@@ -57,7 +61,7 @@ class Aggregator:
                 "median_duration": median_duration(durs),
                 "flaky": is_flaky(passed, failed),
                 "flakiness_index": flakiness_index(passed, failed),
-                "outliers": detect_outliers_iqr(durs),
+                "outliers": detect_outliers_iqr(samples),
             })
 
         return results_list
