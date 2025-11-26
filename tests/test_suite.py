@@ -33,7 +33,7 @@ def test_a(dut):
 @pytest.mark.parametrize("dut", DUT_LIST)
 def test_b(dut):
     skip_if_needed(dut)
-    dummy_test_execution(success_rate=0.8, mean_duration=0.05, sigma=0.05)
+    dummy_test_execution(success_rate=0.8, mean_duration=0.05, sigma=0.1)
 
 @pytest.mark.parametrize("dut", DUT_LIST)
 def test_c(dut):
@@ -43,7 +43,7 @@ def test_c(dut):
 @pytest.mark.parametrize("dut", DUT_LIST)
 def test_d(dut):
     skip_if_needed(dut)
-    dummy_test_execution(success_rate=0.85, mean_duration=0.03, sigma=0.05)
+    dummy_test_execution(success_rate=0.85, mean_duration=0.03, sigma=0.15)
 
 @pytest.mark.parametrize("dut", DUT_LIST)
 def test_e(dut):
