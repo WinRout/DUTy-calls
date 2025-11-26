@@ -1,63 +1,29 @@
 ## DUTy-calls – Real-Time Test Reporting & Monitoring
 
-### 1. Overview
+### 1. Overview and Architecture
 
-`DUTy-calls` is a small, containerized pipeline that connects automated tests (Pytest) with a Grafana dashboard.  
-Instead of only producing a static report at the end, the system **aggregates test results as they run** and makes the **latest report available** to Grafana via a lightweight Flask JSON API.
+`DUTy-calls` is a small, containerized setup that connects Pytest with a Grafana dashboard.  
+The goal is to experiment with **real-time style aggregation** of test results and see them immediately in Grafana.
 
-The interesting part of this project is how it uses **Pytest’s lifecycle hooks**:
-- A custom `conftest.py` uses `pytest_runtest_makereport` to intercept the result of each test case right after it finishes.
-- These results are fed into a central `ReportGenerator`, which keeps an in-memory representation of the full session and writes an aggregated JSON report at session end.
-- A small Flask server (`json_server/serve_json.py`) exposes the latest report at `/latest`, which Grafana consumes using the **Infinity data source plugin** for pass/fail statistics, durations, and basic flakiness insights.
+- **Pytest + hooks**
+  - `conftest.py` uses `pytest_runtest_makereport` to collect status, duration, and DUT for each test call.
+  - `ReportGenerator` (in `reporting/`) aggregates all results and writes a timestamped JSON file into `reports/`.
 
-The setup is inspired by how continuous test monitoring on real DUTs might work. Real-time aggregation and monitoring were not strictly required for the assignment, but they were included to:
-- Explore Pytest customization (hooks, parametrization, session fixtures).
-- Experiment with combining test execution, aggregation, and monitoring in one simple pipeline.
+- **Flask JSON server**
+  - `json_server/serve_json.py` exposes:
+    - `/latest` → newest `report_*.json`.
+    - `/<filename>` → specific report file.
+  - Grafana uses `/latest` as its data source, so each new test run is reflected as soon as the report is written.
 
-### 2. System Architecture
+- **Grafana + Infinity data source**
+  - `grafana/` contains a Grafana image with the Infinity plugin and a provisioned dashboard.
+  - The Infinity data source fetches JSON from the Flask server and turns it into simple tables and charts (per test, per DUT, overall).
 
-- **Test Runner (Pytest + custom hooks)**
-  - Location: `tests/`, `conftest.py`, `reporting/`
-  - Runs a parameterized test suite that simulates a test matrix across multiple DUTs.
-  - Uses `pytest_runtest_makereport` to:
-    - Capture status (`passed/failed/skipped`) and duration of each test call.
-    - Track which DUT each test instance ran on.
-  - At the end of the session, `ReportGenerator.write_json(...)` writes a **timestamped JSON report** into `reports/report_YYYY-MM-DD_HH-MM-SS.json`.
+Real-time aggregation and monitoring were not strictly required for this assignment. They were added mainly to explore Pytest hooks and to learn how to connect tests, a small API, and a dashboard in a simple way.
 
-- **Aggregation & Metrics**
-  - Location: `reporting/`
-  - `ReportGenerator` orchestrates:
-    - Collection of raw results into `DUTSession` / `TestResult` objects.
-    - Aggregation via `Aggregator` into:
-      - `per_test`: per-test pass rates, flakiness index, durations, outliers, etc.
-      - `per_dut`: summary by device (executed tests, skipped tests, pass rate).
-      - `overall`: global statistics across the session.
-  - `Exporter` writes these aggregated views to JSON, ready for consumption by external tools (Grafana).
+### 2. Configuration-Driven Test Matrix & Simulation
 
-- **Report API Gateway (Flask JSON server)**
-  - Location: `json_server/serve_json.py`
-  - Runs as a standalone microservice in Docker.
-  - Mounts the `reports/` directory as `/data` and exposes:
-    - `GET /latest`: returns the newest `report_*.json` file (sorted by timestamp).
-    - `GET /<filename>`: direct access to specific historical JSON reports.
-  - **This is the single stable URL that Grafana uses as its data source**, guaranteeing the dashboard always reflects the newest available report.
-
-- **Monitoring Dashboard (Grafana + Infinity Plugin)**
-  - Location: `grafana/`
-  - Docker image extends `grafana/grafana` and installs the **yesoreyeram-infinity-datasource** plugin.
-  - Provisioning:
-    - Dashboards: `grafana/dashboards/dashboard_1.json`
-    - Datasources: `grafana/provisioning/datasources/json.yaml`
-  - The Infinity data source:
-    - Fetches JSON from the Flask server’s `/latest` endpoint.
-    - Applies **JQ-style transformations** to turn the aggregated JSON into:
-      - Tables (e.g. per DUT summary, per test statistics).
-      - Time-series or bar charts for durations, pass rates, flakiness indices.
-  - Because `/latest` always serves the most recent report, **refreshing the dashboard (or using Grafana auto-refresh)** gives you **automatic updates** as soon as a new test run completes.
-
-### 3. Configuration-Driven Test Matrix & Simulation
-
-The dummy test suite is designed to be **configurable and “playable”**, so you can easily explore how different test behaviors affect the aggregated metrics and Grafana visuals.
+The test suite is kept simple but configurable, so it is easy to “play” with the system and see how Grafana reacts.
 
 - **Configuration file: `config.yaml`**
   - Defines **which DUTs exist** and **which tests are skipped per DUT**:
@@ -137,14 +103,14 @@ def test_b(dut):
     - Adjust `skip_matrix` to model partial coverage per DUT.
     - Tune `dummy_test_execution` parameters to see how flakiness and performance metrics move in Grafana.
 
-### 4. Running the Solution
+### 3. Running the Solution
 
-#### 4.1. Prerequisites
+#### 3.1. Prerequisites
 
 - Docker
 - Docker Compose
 
-#### 4.2. Start Grafana and the JSON API server
+#### 3.2. Start Grafana and the JSON API server
 
 From the project root:
 
@@ -159,7 +125,7 @@ This will:
   - `http://localhost:8000/` – simple listing of available report files.
 - Create and mount the shared `reports/` directory into both containers.
 
-#### 4.3. Run the test suite to generate a report
+#### 3.3. Run the test suite to generate a report
 
 Still from the project root:
 
@@ -177,7 +143,7 @@ What happens:
   - `./reports` on the host (via bind mount).
 - The Flask `json_server` immediately sees this new file under `/data` and will serve it as the newest report at `/latest`.
 
-#### 4.4. View the real-time dashboard in Grafana
+#### 3.4. View the real-time dashboard in Grafana
 
 1. Open Grafana in your browser: `http://localhost:3000/`.
 2. Log in (default Grafana credentials, user:admin, pswd: admin).
@@ -191,27 +157,9 @@ What happens:
 
 6. Refresh the dashboard (or enable auto-refresh). Because it always reads from `/latest`, the charts and tables will **automatically update to reflect the newest test session**.
 
-### 5. Design Decisions (Short Note)
+### 4. Short Note on Design Choices
 
-- **Real-time aggregation via Pytest hooks**
-  - Instead of only parsing a static JUnit XML or JSON after the fact, this project uses `pytest_runtest_makereport` to **listen to every test call in real time**.
-
-- **Separation of concerns via containers**
-  - The system is split into three main services:
-    - Test runner (**Pytest**).
-    - Report API gateway (**Flask**).
-    - Visualization layer (**Grafana + Infinity**).
-  - This separation keeps the structure clear and makes it easier to adjust or replace individual pieces (for example, changing the dashboard or the way tests are run).
-
-- **Configuration-driven simulation**
-  - `config.yaml` and the parameterized tests (`@pytest.mark.parametrize`) are used to:
-    - Resemble a simple DUT matrix (DUT vs test names).
-    - Allow quick experimentation: change YAML, re-run tests, see impact in Grafana.
-  - `dummy_test_execution` provides a way to simulate different stability and performance profiles without needing real hardware.
-
-- **Why this level of complexity (even if not strictly required)**
-  - The assignment could have been solved with a simpler one-off report. The choices here were mainly motivated by:
-    - Learning more about Pytest internals (hooks, config objects, session fixtures).
-    - Getting some practical experience with a basic real-time reporting pipeline.
-    - Trying out how to connect test execution, aggregation, and monitoring in a small, containerized setup.
+- The project could have been done with a single static report, but real-time aggregation with Pytest hooks was used to learn more about Pytest internals and to get a feel for how continuous test monitoring might work in practice.
+- Keeping Pytest, the Flask API, and Grafana in separate services is mainly to keep responsibilities clear and to make it easier to swap or extend parts later.
+- The combination of `config.yaml`, parametrized tests, and `dummy_test_execution` is meant for experimentation rather than realism, so it is straightforward to adjust DUTs, skip rules, and behavior and immediately see the effect in the dashboard.
 
